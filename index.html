@@ -209,7 +209,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = "inline";
           .map(code => code.replace(/[A-Za-z]/g, "")).filter(Boolean).join(" ")} RANK: ${rankMatch[1]} EFFECTIVE:`)
       : normalizedText;
     const parsed = originalParse(words, parserText);
-    if (qualCodes.length) parsed.meta.ac = qualCodes.join(",");
+    if (qualCodes.length) parsed.meta.ac = [...qualCodes].sort().join(",");
     const headers = words
       .filter(w => /^\d{1,2}(MON|TUE|WED|THU|FRI|SAT|SUN)$/.test(w.text))
       .sort((a, b) => a.x0 - b.x0);

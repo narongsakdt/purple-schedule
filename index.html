@@ -143,7 +143,7 @@
   <h1>💜 Purple Schedule Maker</h1>
   <p>แปลงไฟล์ PDF ตารางบินลูกเรือ → รูปภาพ PNG ตารางสีม่วง</p>
   <p>แจ้งปัญหา (Bug Report): Attach .pdf to MS Team 45481</p>
-  <p>Updated: 19 Dec 2026, 15:27 (Bangkok time)</p>
+  <p>Updated: 19 Dec 2026, 15:32 (Bangkok time)</p>
 </header>
 <main>
   <label id="drop" for="file">
@@ -165,6 +165,14 @@
   </div>
   <div id="preview"></div>
 </main>
+
+<div id="picDialog" class="upload-confirm-backdrop">
+  <div class="upload-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="picQuestion">
+    <p class="upload-confirm-question" id="picQuestion">ต้องการบันทึกรูปตารางบินหรือไม่?</p>
+    <button type="button" class="btn" id="picSave">บันทึกรูป</button>
+    <button type="button" class="btn secondary" id="picCancel">ไม่ใช่ตอนนี้</button>
+  </div>
+</div>
 
 <div id="icsDialog" class="upload-confirm-backdrop">
   <div class="upload-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="icsQuestion" aria-describedby="icsWarnings">
@@ -750,6 +758,7 @@ async function handleFile(file) {
     $("#ics").textContent = `📅 เพิ่มลงปฏิทิน (.ics) · ${count} เที่ยวบิน`;
 
     setStatus(`✓ ${meta.month}${meta.year} — ${meta.staff} ${meta.name} (${meta.rank})`, "ok");
+    askSavePicture();
   } catch (e) {
     console.error(e);
     setStatus("⚠︎ " + (e.message || e), "err");
@@ -775,7 +784,7 @@ drop.addEventListener("drop", e => {
   if (f) { fileInput.value = ""; handleFile(f); }
 });
 $("#dl").addEventListener("click", downloadCurrentImage);
-$("#savePhotos").addEventListener("click", async () => {
+async function sharePicture() {
   if (!currentDataURL) return;
   const binary = atob(currentDataURL.split(",")[1]);
   const bytes = new Uint8Array(binary.length);
@@ -792,10 +801,28 @@ $("#savePhotos").addEventListener("click", async () => {
       setStatus("Could not open the share sheet. Use Download PNG instead.", "err");
     }
   }
-});
+}
+$("#savePhotos").addEventListener("click", sharePicture);
 
 const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent)
   || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+
+// After each conversion, offer to save the picture. iOS can only reach Photos
+// through the share sheet; everywhere else the PNG is downloaded.
+const picDialog = $("#picDialog");
+if (isIOS) $("#picSave").textContent = "บันทึกลงแอปรูปภาพ";
+function askSavePicture() {
+  picDialog.classList.add("show");
+  $("#picSave").focus({ preventScroll: true });
+}
+const closePicDialog = () => { picDialog.classList.remove("show"); $("#dl").focus({ preventScroll: true }); };
+$("#picSave").addEventListener("click", () => {
+  closePicDialog();
+  if (isIOS && navigator.share && navigator.canShare) sharePicture();
+  else downloadCurrentImage();
+});
+$("#picCancel").addEventListener("click", closePicDialog);
+picDialog.addEventListener("keydown", e => { if (e.key === "Escape") closePicDialog(); });
 
 const isIOSSafari = isIOS && /Safari\//.test(navigator.userAgent)
   && !/CriOS|FxiOS|EdgiOS|OPiOS|GSA|Line\//.test(navigator.userAgent);

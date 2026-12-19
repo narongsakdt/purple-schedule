@@ -139,7 +139,7 @@
   <h1>💜 Purple Schedule Maker</h1>
   <p>แปลงไฟล์ PDF ตารางบินลูกเรือ → รูปภาพ PNG ตารางสีม่วง</p>
   <p>แจ้งปัญหา (Bug Report): Attach .pdf to MS Team 45481</p>
-  <p>Updated: 20 Oct 2026, 07:28 (Bangkok time)</p>
+  <p>Updated: 19 Dec 2026, 15:16 (Bangkok time)</p>
 </header>
 <main>
   <label id="drop" for="file">
@@ -637,6 +637,23 @@ function askUploadConfirmation() {
   return activeConfirm;
 }
 
+// Keep long days on one line by narrowing their gaps (100px down to 40px).
+// A day that still wraps keeps normal gaps, and the page grows to fit it.
+function fitPage(page, height) {
+  for (const td of page.querySelectorAll("td.ent")) {
+    if (td.offsetHeight <= 120) continue;
+    const gaps = td.querySelectorAll(".g");
+    td.style.paddingRight = "30px";
+    for (let w = 99; w >= 40 && td.offsetHeight > 120; w--)
+      gaps.forEach(g => { g.style.width = w + "px"; });
+    if (td.offsetHeight > 120) gaps.forEach(g => { g.style.width = ""; });
+  }
+  const table = page.querySelector("table");
+  const fitted = Math.max(height, table.offsetTop + table.offsetHeight + 33);
+  page.style.height = fitted + "px";
+  return fitted;
+}
+
 // ---- pipeline ----
 let currentDataURL = null, currentName = "purple_schedule.png";
 let currentICS = null, currentICSName = "purple_schedule.ics";
@@ -669,9 +686,11 @@ async function handleFile(file) {
     // wait a frame so layout settles
     await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
 
-    const canvas = await html2canvas(stage.querySelector("#page"), {
-      width: BASE_WIDTH, height, scale: SCALE, backgroundColor: "#ffffff",
-      windowWidth: BASE_WIDTH, windowHeight: height
+    const page = stage.querySelector("#page");
+    const pageHeight = fitPage(page, height);
+    const canvas = await html2canvas(page, {
+      width: BASE_WIDTH, height: pageHeight, scale: SCALE, backgroundColor: "#ffffff",
+      windowWidth: BASE_WIDTH, windowHeight: pageHeight
     });
     currentDataURL = canvas.toDataURL("image/png");
     currentName = `${meta.staff}_${meta.month}_${meta.year}.png`;

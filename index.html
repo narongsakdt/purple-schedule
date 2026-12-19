@@ -132,6 +132,10 @@
   .upload-confirm-question { margin:0 0 18px; color:#1e1b2e; font-size:18px;
     font-weight:700; line-height:1.45; }
   .upload-confirm-dialog .btn { margin-top:0; min-width:180px; }
+  .ics-warnings { margin:0 0 18px; padding:10px 12px; list-style:none; text-align:left;
+    background:#fff4e0; color:#7a4a00; border-radius:8px; font-size:14px; line-height:1.5;
+    max-height:35vh; overflow:auto; }
+  .upload-confirm-dialog .btn.secondary { margin-top:10px; background:#eee8f8; color:var(--purple); }
 </style>
 </head>
 <body>
@@ -139,7 +143,7 @@
   <h1>💜 Purple Schedule Maker</h1>
   <p>แปลงไฟล์ PDF ตารางบินลูกเรือ → รูปภาพ PNG ตารางสีม่วง</p>
   <p>แจ้งปัญหา (Bug Report): Attach .pdf to MS Team 45481</p>
-  <p>Updated: 19 Dec 2026, 15:16 (Bangkok time)</p>
+  <p>Updated: 19 Dec 2026, 15:27 (Bangkok time)</p>
 </header>
 <main>
   <label id="drop" for="file">
@@ -151,16 +155,26 @@
   <div id="status"></div>
   <button id="savePhotos" class="btn" disabled>iOS: Save to Photos</button>
   <button id="dl" class="btn" disabled>Android: Download Photo</button>
-  <button id="ics" class="btn" disabled>📅 ดาวน์โหลด ปฏิทิน (.ics)</button>
+  <button id="ics" class="btn" disabled>📅 เพิ่มลงปฏิทิน (.ics)</button>
   <div class="ios-ics-help">
-    <p>How to add .ics to iOS</p>
+    <p>How to add to iOS Calendar</p>
     <ol>
-      <li>Save the .ics to Files.</li>
-      <li>In the Files app tap and hold the .ics file to grab it, then while still holding the file with one finger, switch to the Calendar app and drop the .ics file there.</li>
+      <li>In Safari, tap the calendar button, then เพิ่มลงปฏิทิน.</li>
+      <li>If Calendar does not open, choose บันทึกไฟล์ .ics and save it to Files. In the Files app, tap and hold the .ics file, then while still holding it, switch to the Calendar app and drop it there.</li>
     </ol>
   </div>
   <div id="preview"></div>
 </main>
+
+<div id="icsDialog" class="upload-confirm-backdrop">
+  <div class="upload-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="icsQuestion" aria-describedby="icsWarnings">
+    <p class="upload-confirm-question" id="icsQuestion"></p>
+    <ul class="ics-warnings" id="icsWarnings" hidden></ul>
+    <button type="button" class="btn" id="icsAdd">เพิ่มลงปฏิทิน</button>
+    <button type="button" class="btn secondary" id="icsSave">บันทึกไฟล์ .ics</button>
+    <button type="button" class="btn secondary" id="icsCancel">ยกเลิก</button>
+  </div>
+</div>
 
 <div id="stageWrap"><div id="stage"></div></div>
 
@@ -350,7 +364,13 @@ const MONTH_NUM = {};
   ["January","February","March","April","May","June","July","August",
    "September","October","November","December"].forEach((m,i)=> MONTH_NUM[m]=i);
 
-  const TZ = {BKK:"Asia/Bangkok",KUL:"Asia/Kuala_Lumpur",PER:"Australia/Perth",
+  const TZ = {BKK:"Asia/Bangkok",
+    DMK:"Asia/Bangkok",UTP:"Asia/Bangkok",CNX:"Asia/Bangkok",CEI:"Asia/Bangkok",
+    HKT:"Asia/Bangkok",KBV:"Asia/Bangkok",USM:"Asia/Bangkok",HDY:"Asia/Bangkok",
+    URT:"Asia/Bangkok",NST:"Asia/Bangkok",KKC:"Asia/Bangkok",UTH:"Asia/Bangkok",UBP:"Asia/Bangkok",
+    // Cambodia, same UTC+7; kept as Bangkok so re-imports match events already added
+    SAI:"Asia/Bangkok",KTI:"Asia/Bangkok",
+    KUL:"Asia/Kuala_Lumpur",PER:"Australia/Perth",
     TFU:"Asia/Shanghai",CDG:"Europe/Paris",OSL:"Europe/Oslo",
     NRT:"Asia/Tokyo",HND:"Asia/Tokyo",KIX:"Asia/Tokyo",CTS:"Asia/Tokyo",
     FUK:"Asia/Tokyo",NGO:"Asia/Tokyo",ICN:"Asia/Seoul",
@@ -368,18 +388,6 @@ const MONTH_NUM = {};
     BLR:"Asia/Kolkata",COK:"Asia/Kolkata",HYD:"Asia/Kolkata",CCU:"Asia/Kolkata",GAY:"Asia/Kolkata",
     DAC:"Asia/Dhaka",KTM:"Asia/Kathmandu",CMB:"Asia/Colombo",
     AMS:"Europe/Amsterdam",IST:"Europe/Istanbul",ARN:"Europe/Stockholm"};
-  const UTC_OFFSETS = {"Asia/Bangkok":7,"Asia/Kuala_Lumpur":8,"Australia/Perth":8,
-    "Asia/Shanghai":8,"Asia/Tokyo":9,"Asia/Seoul":9,"Asia/Karachi":5,
-    "Europe/Paris":2,"Europe/Oslo":2,"Europe/Copenhagen":2,"Europe/Rome":2,
-    "Europe/Brussels":2,"Europe/Vienna":2,"Europe/Amsterdam":2,"Europe/Istanbul":3,"Europe/Stockholm":2,
-    "Europe/Berlin":2,"Europe/Zurich":2,"Europe/London":1,
-    "Australia/Sydney":10,"Australia/Melbourne":10,
-    "Asia/Singapore":8,"Asia/Jakarta":7,"Asia/Makassar":8,
-    "Asia/Hong_Kong":8,"Asia/Taipei":8,"Asia/Manila":8,
-    "Asia/Ho_Chi_Minh":7,"Asia/Phnom_Penh":7,"Asia/Vientiane":7,
-    "Asia/Yangon":6.5,"Asia/Kolkata":5.5,"Asia/Dhaka":6,
-    "Asia/Kathmandu":5.75,"Asia/Colombo":5.5};
-
   const fixedVtz = (tzid, off, name) => {
     const mins = Math.round(Math.abs(off) * 60);
     const o = (off >= 0 ? "+" : "-")
@@ -434,10 +442,23 @@ const MONTH_NUM = {};
     .replace(/,/g,"\\,").replace(/\n/g,"\\n");
   const fmt = dt => `${dt.getFullYear()}${pad(dt.getMonth()+1)}${pad(dt.getDate())}T${pad(dt.getHours())}${pad(dt.getMinutes())}${pad(dt.getSeconds())}`;
   const tzOf = stn => TZ[stn] || "Asia/Bangkok";
-  const offOf = tz => UTC_OFFSETS[tz] != null ? UTC_OFFSETS[tz] : 7;
-  const toUtcMs = (dt, tz) => dt.getTime() - offOf(tz)*3600000;
-  const utcLabel = tz => {
-    const o = offOf(tz), mins = Math.round(Math.abs(o) * 60);
+  // UTC offset in minutes at a local wall-clock time, including daylight saving
+  const offsetAt = (dt, tz) => {
+    const wall = Date.UTC(dt.getFullYear(), dt.getMonth(), dt.getDate(), dt.getHours(), dt.getMinutes());
+    const f = new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric",
+      month: "numeric", day: "numeric", hour: "numeric", minute: "numeric" });
+    let off = 0;
+    for (let i = 0; i < 2; i++) {
+      const utc = wall - off * 60000, p = {};
+      for (const { type, value } of f.formatToParts(utc)) p[type] = +value;
+      off = (Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - utc) / 60000;
+    }
+    return off;
+  };
+  const toUtcMs = (dt, tz) => Date.UTC(dt.getFullYear(), dt.getMonth(), dt.getDate(),
+    dt.getHours(), dt.getMinutes()) - offsetAt(dt, tz) * 60000;
+  const utcLabel = (dt, tz) => {
+    const o = offsetAt(dt, tz), mins = Math.abs(o);
     return "UTC" + (o < 0 ? "-" : "+") + Math.floor(mins / 60)
       + (mins % 60 ? ":" + String(mins % 60).padStart(2, "0") : "");
   };
@@ -460,6 +481,7 @@ const MONTH_NUM = {};
   const tzsUsed = new Set();
   const events = [];
   let flightCount = 0;
+  const warnings = [], unknownStations = new Set();
 
   const addEvent = (summary, ds, tzs, de, tze, loc, desc, allDay) => {
     const lines = ["BEGIN:VEVENT",
@@ -499,9 +521,13 @@ const MONTH_NUM = {};
         if (cont) { arr = cont.leg.arr; arrDay = cont.day;
                     dest = cont.leg.arr_stn || dest; cont.used = true; }
       }
-      if (arr) flights.push({ flt: "TG" + (+id), org: l.dep_stn, dep: l.dep,
+      flights.push({ flt: "TG" + (+id), org: l.dep_stn, dep: l.dep,
                               depDay: s.day, dest, arr, arrDay,
                               firstOfDay: !flights.some(f => f.depDay === s.day) });
+      if (!arr) warnings.push(`TG${+id} วันที่ ${s.day}: ไม่มีเวลาถึงในตาราง เพิ่มเฉพาะเวลาออก`);
+      s.used = true;
+    } else if (/^\d{3,4}$/.test(id)) {
+      warnings.push(`TG${+id} วันที่ ${s.day}: ไม่มีเวลาออกในตาราง จึงไม่ได้เพิ่ม`);
       s.used = true;
     } else if (id && l.dep && !INDICATORS.has(id)
                && (l.arr || /^(CHM|SB)/i.test(id))) {
@@ -524,9 +550,12 @@ const MONTH_NUM = {};
 
   // resolve flight datetimes (arrival day is explicit after the rejoin)
   for (const f of flights) {
-    const [dh, dm] = hm(f.dep), [ah, am] = hm(f.arr);
+    const [dh, dm] = hm(f.dep);
     f.dtz = tzOf(f.org); f.atz = tzOf(f.dest);
+    for (const stn of f.arr ? [f.org, f.dest] : [f.org]) if (!TZ[stn]) unknownStations.add(stn || "?");
     f.dep_dt = new Date(year, monIdx, f.depDay, dh, dm);
+    if (!f.arr) continue;
+    const [ah, am] = hm(f.arr);
     f.arr_dt = new Date(year, monIdx, f.arrDay, ah, am);
     if (toUtcMs(f.arr_dt, f.atz) <= toUtcMs(f.dep_dt, f.dtz))  // same-column overnight
       f.arr_dt = new Date(year, monIdx, f.arrDay + 1, ah, am);
@@ -540,8 +569,15 @@ const MONTH_NUM = {};
       addEvent(`❗ Check-in ${f.flt}`, ci, "Asia/Bangkok",
                new Date(ci.getTime() + 5*60000), "Asia/Bangkok", "BKK");
     }
+    if (!f.arr) {  // arrival falls in next month's slip: mark the departure only
+      const route = `${f.org||""}→${f.dest||""}`;
+      addEvent(`\u{1F680} ${f.flt} ${route}`, f.dep_dt, f.dtz,
+               new Date(f.dep_dt.getTime() + 5*60000), f.dtz, route, "Departure only: arrival time not in slip");
+      flightCount++;
+      return;
+    }
     const mins = Math.round((toUtcMs(f.arr_dt, f.atz) - toUtcMs(f.dep_dt, f.dtz)) / 60000);
-    const desc = `${f.org||""} ${utcLabel(f.dtz)} → ${f.dest||""} ${utcLabel(f.atz)}\nBlock Time: ${blockStr(mins)}`;
+    const desc = `${f.org||""} ${utcLabel(f.dep_dt, f.dtz)} → ${f.dest||""} ${utcLabel(f.arr_dt, f.atz)}\nBlock Time: ${blockStr(mins)}`;
     addEvent(`\u{1F680} ${f.flt} ${f.org||""}→${f.dest||""}`, f.dep_dt, f.dtz,
              f.arr_dt, f.atz, `${f.org||""}→${f.dest||""}`, desc);
     flightCount++;
@@ -552,9 +588,11 @@ const MONTH_NUM = {};
       const gapMs = (nxt ? toUtcMs(nxt.dep_dt, nxt.dtz) : toUtcMs(layEnd, f.atz))
                   - toUtcMs(f.arr_dt, f.atz);
       // short same-day turnarounds are not layovers
-      if (gapMs >= 6*3600000 && layEnd.getTime() > f.arr_dt.getTime())
+      if (gapMs >= 6*3600000 && layEnd.getTime() > f.arr_dt.getTime()) {
+        if (!nxt) warnings.push(`Layover ${f.dest} วันที่ ${f.arr_dt.getDate()}: ไม่ทราบเวลาสิ้นสุด ใช้ค่าประมาณ 12 ชม.`);
         addEvent(`\u{1F6CF}️ Layover ${f.dest}`, f.arr_dt, f.atz, layEnd, f.atz,
                  f.dest, `Layover at ${f.dest}`);
+      }
     }
   });
 
@@ -586,6 +624,8 @@ const MONTH_NUM = {};
     }
   }
 
+  for (const stn of unknownStations)
+    warnings.push(`ไม่รู้จักเขตเวลาของ ${stn}: ใช้เวลากรุงเทพ เวลาอาจผิด`);
   events.sort((a, b) => a.sort - b.sort);
   const ownerInitials = (meta.name || "").trim().split(/\s+/)
     .filter(Boolean).map(part => part[0].toUpperCase()).join("");
@@ -601,7 +641,7 @@ const MONTH_NUM = {};
   // count feeds the button label and disables it at 0 — never report 0
   // while the calendar still has (duty/leave) events
   return { ics: parts.join("\n").replace(/\r?\n/g, "\r\n"),
-           count: flightCount || events.length };
+           count: flightCount || events.length, warnings };
 }
 
 // ---- upload confirmation dialog ----
@@ -656,6 +696,7 @@ function fitPage(page, height) {
 
 // ---- pipeline ----
 let currentDataURL = null, currentName = "purple_schedule.png";
+let currentICSWarnings = [];
 let currentICS = null, currentICSName = "purple_schedule.ics";
 
 async function handleFile(file) {
@@ -701,11 +742,12 @@ async function handleFile(file) {
     $("#dl").disabled = false;
     $("#savePhotos").disabled = false;
 
-    const { ics, count } = buildICS(meta, days, legs, ndays, duty);
+    const { ics, count, warnings } = buildICS(meta, days, legs, ndays, duty);
+    currentICSWarnings = warnings;
     currentICS = ics;
     currentICSName = `${meta.staff}_${meta.month}_${meta.year}.ics`;
     $("#ics").disabled = count === 0;
-    $("#ics").textContent = `📅 ดาวน์โหลด ปฏิทิน (.ics) · ${count} เที่ยวบิน`;
+    $("#ics").textContent = `📅 เพิ่มลงปฏิทิน (.ics) · ${count} เที่ยวบิน`;
 
     setStatus(`✓ ${meta.month}${meta.year} — ${meta.staff} ${meta.name} (${meta.rank})`, "ok");
   } catch (e) {
@@ -755,24 +797,52 @@ $("#savePhotos").addEventListener("click", async () => {
 const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent)
   || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
-$("#ics").addEventListener("click", async () => {
-  if (!currentICS) return;
-  const blob = new Blob([currentICS], { type: "text/calendar;charset=utf-8" });
+const isIOSSafari = isIOS && /Safari\//.test(navigator.userAgent)
+  && !/CriOS|FxiOS|EdgiOS|OPiOS|GSA|Line\//.test(navigator.userAgent);
 
-  // Use the native Share sheet on iOS so the user can save/import the file.
-  const file = new File([blob], currentICSName, { type: "text/calendar" });
+function openICS(download) {
+  const url = URL.createObjectURL(new Blob([currentICS], { type: "text/calendar;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url;
+  if (download) a.download = currentICSName;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+async function saveICS() {
+  const file = new File([currentICS], currentICSName, { type: "text/calendar" });
   if (isIOS && navigator.canShare && navigator.canShare({ files: [file] })) {
     try { await navigator.share({ files: [file] }); return; }
     catch (e) { if (e && e.name === "AbortError") return; /* else fall through */ }
   }
+  openICS(true);
+}
 
-  // Otherwise download the .ics file. iOS import instructions are shown
-  // under the calendar button.
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url; a.download = currentICSName; a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+function addToCalendar() {
+  // Without a download name, iOS Safari can hand the file to Calendar itself.
+  if (isIOSSafari) { openICS(false); return; }
+  if (isIOS) { saveICS(); return; }
+  openICS(true);
+  setStatus("ดาวน์โหลดแล้ว — เปิดไฟล์ " + currentICSName + " เพื่อเพิ่มลงปฏิทิน", "ok");
+}
+
+const icsDialog = $("#icsDialog");
+const closeICSDialog = () => { icsDialog.classList.remove("show"); $("#ics").focus(); };
+$("#ics").addEventListener("click", () => {
+  if (!currentICS) return;
+  const total = currentICS.split("BEGIN:VEVENT").length - 1;
+  $("#icsQuestion").textContent = `ต้องการเพิ่ม ${total} รายการลงในปฏิทินหรือไม่?`;
+  $("#icsWarnings").replaceChildren(...currentICSWarnings.map(text => {
+    const li = document.createElement("li"); li.textContent = "⚠︎ " + text; return li;
+  }));
+  $("#icsWarnings").hidden = !currentICSWarnings.length;
+  icsDialog.classList.add("show");
+  $("#icsAdd").focus({ preventScroll: true });
 });
+$("#icsAdd").addEventListener("click", () => { closeICSDialog(); addToCalendar(); });
+$("#icsSave").addEventListener("click", () => { closeICSDialog(); saveICS(); });
+$("#icsCancel").addEventListener("click", closeICSDialog);
+icsDialog.addEventListener("keydown", e => { if (e.key === "Escape") closeICSDialog(); });
 </script>
 </body>
 </html>
